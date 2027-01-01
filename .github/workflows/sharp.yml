@@ -1,0 +1,37 @@
+# Jan 1 2027: Sharp prices refresh that runs without the Mac (BestBook + ESPN/Kalshi game lines).
+# Times are UTC and start 5-30 min late on GitHub: 18:20 = 11:20 AM MT, 23:25 = 4:25 PM MT, 15:35 Sat/Sun = 8:35 AM MT
+# (about 50 min before the bet365 checks). Also "Run workflow" on the Actions tab for a manual refresh.
+name: sharp-refresh
+on:
+  schedule:
+    - cron: '20 18 * * *'
+    - cron: '25 23 * * *'
+    - cron: '35 15 * * 0,6'
+  workflow_dispatch:
+concurrency: { group: sharp, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q numpy pandas scipy requests
+      - name: build
+        env: { BESTBOOK_KEY: '${{ secrets.BESTBOOK_KEY }}' }
+        run: python cloud/refresh.py build
+      - name: publish
+        run: |
+          git config user.name "sharp-refresh"; git config user.email "actions@users.noreply.github.com"
+          cp -R snap /tmp/snap_new 2>/dev/null || true
+          for i in 1 2 3 4; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            cp -R /tmp/snap_new/. snap/ 2>/dev/null || true
+            python cloud/refresh.py patch
+            git add -A index.html snap && git commit -qm "Sharp prices cloud refresh $(date -u +%H:%MZ)" || exit 0
+            git push -q origin main && exit 0
+            sleep $((i*10))
+          done
+          exit 1
